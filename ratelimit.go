@@ -93,7 +93,8 @@ func New(ctx context.Context, next http.Handler, config *Config, name string) (h
 	// the destination of the gateway's Redis credentials.
 	address := os.Getenv("RATELIMIT_REDIS_ADDRESS")
 	password := os.Getenv("RATELIMIT_REDIS_PASSWORD")
-	if address == "" || password == "" {
+	allowNoAuth := os.Getenv("RATELIMIT_REDIS_ALLOW_NO_AUTH") == "true"
+	if address == "" || (password == "" && !allowNoAuth) {
 		return nil, fmt.Errorf("missing rate limit Redis address or password")
 	}
 	if config.Average < 0 {

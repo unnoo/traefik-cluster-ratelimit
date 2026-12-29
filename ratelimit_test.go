@@ -15,6 +15,7 @@ func setRedisEnv(t *testing.T) {
 	t.Helper()
 	t.Setenv("RATELIMIT_REDIS_ADDRESS", "127.0.0.1:1")
 	t.Setenv("RATELIMIT_REDIS_PASSWORD", "test-only")
+	t.Setenv("RATELIMIT_REDIS_ALLOW_NO_AUTH", "")
 }
 
 func TestMissingRedisConfig(t *testing.T) {
@@ -26,6 +27,23 @@ func TestMissingRedisConfig(t *testing.T) {
 			require.ErrorContains(t, err, "missing rate limit Redis")
 		})
 	}
+}
+
+func TestPasswordlessRedisRequiresExplicitOptIn(t *testing.T) {
+	setRedisEnv(t)
+	t.Setenv("RATELIMIT_REDIS_PASSWORD", "")
+	newMiddleware := func() error {
+		_, err := New(context.Background(), http.NotFoundHandler(), &Config{Average: 1, Burst: 1}, "test")
+		return err
+	}
+	for _, value := range []string{"false", "typo"} {
+		t.Setenv("RATELIMIT_REDIS_ALLOW_NO_AUTH", value)
+		require.ErrorContains(t, newMiddleware(), "missing rate limit Redis")
+	}
+	t.Setenv("RATELIMIT_REDIS_ALLOW_NO_AUTH", "true")
+	require.NoError(t, newMiddleware())
+	t.Setenv("RATELIMIT_REDIS_ADDRESS", "")
+	require.ErrorContains(t, newMiddleware(), "missing rate limit Redis")
 }
 
 func TestWhitelistedIPs(t *testing.T) {
