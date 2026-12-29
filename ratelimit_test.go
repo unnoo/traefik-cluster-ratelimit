@@ -6,12 +6,30 @@ import (
 	"net/http/httptest"
 	"testing"
 
-	"github.com/fellowapp/traefik-cluster-ratelimit/internal/utils"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"github.com/unnoo/traefik-cluster-ratelimit/internal/utils"
 )
 
+func setRedisEnv(t *testing.T) {
+	t.Helper()
+	t.Setenv("RATELIMIT_REDIS_ADDRESS", "127.0.0.1:1")
+	t.Setenv("RATELIMIT_REDIS_PASSWORD", "test-only")
+}
+
+func TestMissingRedisConfig(t *testing.T) {
+	for _, key := range []string{"RATELIMIT_REDIS_ADDRESS", "RATELIMIT_REDIS_PASSWORD"} {
+		t.Run(key, func(t *testing.T) {
+			setRedisEnv(t)
+			t.Setenv(key, "")
+			_, err := New(context.Background(), http.NotFoundHandler(), &Config{Average: 1, Burst: 1}, "test")
+			require.ErrorContains(t, err, "missing rate limit Redis")
+		})
+	}
+}
+
 func TestWhitelistedIPs(t *testing.T) {
+	setRedisEnv(t)
 	testCases := []struct {
 		desc            string
 		whitelistedIPs  []string
@@ -105,7 +123,6 @@ func TestWhitelistedIPs(t *testing.T) {
 				Average:      1, // Very low rate to ensure non-whitelisted would be blocked
 				Burst:        1,
 				Period:       1,
-				RedisAddress: "localhost:6379", // This won't actually connect in unit tests
 			}
 			
 			if test.whitelistedIPs != nil {
@@ -145,6 +162,7 @@ func TestWhitelistedIPs(t *testing.T) {
 }
 
 func TestWhitelistedIPsInvalidConfig(t *testing.T) {
+	setRedisEnv(t)
 	testCases := []struct {
 		desc            string
 		whitelistedIPs  []string
@@ -187,7 +205,6 @@ func TestWhitelistedIPsInvalidConfig(t *testing.T) {
 				Average:      10,
 				Burst:        20,
 				Period:       1,
-				RedisAddress: "localhost:6379",
 				Whitelist: &WhitelistConfig{
 					IPs: test.whitelistedIPs,
 				},
@@ -205,6 +222,7 @@ func TestWhitelistedIPsInvalidConfig(t *testing.T) {
 }
 
 func TestWhitelistedIPsWithUnlimitedRate(t *testing.T) {
+	setRedisEnv(t)
 	// Test that whitelisting works even when average is 0 (unlimited)
 	nextCalled := false
 	next := http.HandlerFunc(func(rw http.ResponseWriter, req *http.Request) {
@@ -216,7 +234,6 @@ func TestWhitelistedIPsWithUnlimitedRate(t *testing.T) {
 		Average:      0, // Unlimited
 		Burst:        1,
 		Period:       1,
-		RedisAddress: "localhost:6379",
 		Whitelist: &WhitelistConfig{
 			IPs: []string{"192.168.1.100"},
 		},
@@ -236,6 +253,7 @@ func TestWhitelistedIPsWithUnlimitedRate(t *testing.T) {
 }
 
 func TestWhitelistWithCustomIPStrategy(t *testing.T) {
+	setRedisEnv(t)
 	// Test that whitelist uses its own IP strategy with excludedIPs
 	nextCalled := false
 	next := http.HandlerFunc(func(rw http.ResponseWriter, req *http.Request) {
@@ -247,7 +265,6 @@ func TestWhitelistWithCustomIPStrategy(t *testing.T) {
 		Average:      10,
 		Burst:        20,
 		Period:       1,
-		RedisAddress: "localhost:6379",
 		Whitelist: &WhitelistConfig{
 			IPs: []string{"203.0.113.50"}, // External client IP
 			IPStrategy: &utils.IPStrategy{
@@ -274,6 +291,7 @@ func TestWhitelistWithCustomIPStrategy(t *testing.T) {
 }
 
 func TestRequiredHeaderAuthentication(t *testing.T) {
+	setRedisEnv(t)
 	testCases := []struct {
 		desc             string
 		requiredHeaders  []string
@@ -356,7 +374,6 @@ func TestRequiredHeaderAuthentication(t *testing.T) {
 				Average:      0, // Unlimited to isolate auth testing
 				Burst:        1,
 				Period:       1,
-				RedisAddress: "localhost:6379",
 			}
 
 			if test.requiredHeaders != nil {
@@ -393,6 +410,7 @@ func TestRequiredHeaderAuthentication(t *testing.T) {
 }
 
 func TestAuthenticationEnforcedForWhitelistedIPs(t *testing.T) {
+	setRedisEnv(t)
 	// Test that whitelisted IPs still need required headers
 	nextCalled := false
 	next := http.HandlerFunc(func(rw http.ResponseWriter, req *http.Request) {
@@ -404,7 +422,6 @@ func TestAuthenticationEnforcedForWhitelistedIPs(t *testing.T) {
 		Average:      10,
 		Burst:        20,
 		Period:       1,
-		RedisAddress: "localhost:6379",
 		Auth: &AuthConfig{
 			RequiredHeaders:      []string{"Authorization"},
 			WWWAuthenticateRealm: "API Access",
@@ -442,6 +459,7 @@ func TestAuthenticationEnforcedForWhitelistedIPs(t *testing.T) {
 }
 
 func TestAuthenticationBeforeRateLimiting(t *testing.T) {
+	setRedisEnv(t)
 	// Test that auth check happens before rate limiting (no tokens consumed on 401)
 	next := http.HandlerFunc(func(rw http.ResponseWriter, req *http.Request) {
 		rw.WriteHeader(http.StatusOK)
@@ -451,7 +469,6 @@ func TestAuthenticationBeforeRateLimiting(t *testing.T) {
 		Average:      1, // Very low rate
 		Burst:        1,
 		Period:       1,
-		RedisAddress: "localhost:6379",
 		Auth: &AuthConfig{
 			RequiredHeaders: []string{"Authorization"},
 		},

@@ -1,4 +1,4 @@
-module github.com/fellowapp/traefik-cluster-ratelimit
+module github.com/unnoo/traefik-cluster-ratelimit
 
 go 1.19
 

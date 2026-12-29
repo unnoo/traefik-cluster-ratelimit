@@ -132,4 +132,12 @@ func hashFor(input string) string {
 	hash := sha256.New()
 	hash.Write([]byte(input))
 	return hex.EncodeToString(hash.Sum(nil))
-} 
+}
+
+func TestHostGrouping(t *testing.T) {
+	for _, host := range []string{"example.org", "EXAMPLE.org:443", "example.org.", "Example.org.:80"} {
+		source, _, err := extractHost(&http.Request{Host: host})
+		require.NoError(t, err)
+		assert.Equal(t, "example.org", source)
+	}
+}

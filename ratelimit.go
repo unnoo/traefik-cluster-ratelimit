@@ -7,24 +7,15 @@ import (
 	"os"
 	"time"
 
-	"github.com/fellowapp/traefik-cluster-ratelimit/internal/ip"
-	"github.com/fellowapp/traefik-cluster-ratelimit/internal/redis"
-	"github.com/fellowapp/traefik-cluster-ratelimit/internal/utils"
+	"github.com/unnoo/traefik-cluster-ratelimit/internal/ip"
+	"github.com/unnoo/traefik-cluster-ratelimit/internal/redis"
+	"github.com/unnoo/traefik-cluster-ratelimit/internal/utils"
 )
 
 // Config the plugin configuration.
 type Config struct {
-	// RedisAddress is the address of the redis server, as "host:port"
-	// the default is "redis:6379"
-	RedisAddress string `json:"redisAddress,omitempty" yaml:"redisAddress,omitempty"`
 	// if needed you can choose the redis db. By default we use the first (aka '0') db
 	RedisDB uint `json:"redisDb,omitempty" yaml:"redisDb,omitempty"`
-	// RedisPassword holds the password used to AUTH against a redis server, if it
-	// is protected by a AUTH
-	// if you dont want to put the password in clear text in the config definition
-	// you can use an environment variable, and put the name of the env variable here
-	// prefixed with '$'. For example '$REDIS_AUTH_PASSWORD'
-	RedisPassword string `json:"redisPassword,omitempty" yaml:"redisPassword,omitempty"`
 	// Average is the maximum rate, by default in requests/s, allowed for the given source.
 	// It defaults to 0, which means no rate limiting.
 	// The rate is actually defined by dividing Average by Period. So for a rate below 1req/s,
@@ -98,8 +89,12 @@ type ClusterRateLimit struct {
 
 // New created a new ClusterRateLimit plugin.
 func New(ctx context.Context, next http.Handler, config *Config, name string) (http.Handler, error) {
-	if config.RedisAddress == "" {
-		config.RedisAddress = "redis:6379"
+	// All routes must use the same trusted endpoint. Never let a CRD choose
+	// the destination of the gateway's Redis credentials.
+	address := os.Getenv("RATELIMIT_REDIS_ADDRESS")
+	password := os.Getenv("RATELIMIT_REDIS_PASSWORD")
+	if address == "" || password == "" {
+		return nil, fmt.Errorf("missing rate limit Redis address or password")
 	}
 	if config.Average < 0 {
 		return nil, fmt.Errorf("average must be >=0. 0 means unlimited")
@@ -118,12 +113,6 @@ func New(ctx context.Context, next http.Handler, config *Config, name string) (h
 	}
 	if config.RedisConnectionTimeout < 1 {
 		config.RedisConnectionTimeout = 2
-	}
-
-	// if the redis password starts with '$' like $REDIS_PASSWORD
-	// we read it from the environment variable
-	if len(config.RedisPassword) > 1 && config.RedisPassword[0] == '$' {
-		config.RedisPassword = os.Getenv(config.RedisPassword[1:])
 	}
 
 	sourceMatcher, err := utils.GetSourceExtractor(config.SourceCriterion)
@@ -148,9 +137,9 @@ func New(ctx context.Context, next http.Handler, config *Config, name string) (h
 	}
 
 	client, err := redis.NewClient(
-		config.RedisAddress,
+		address,
 		config.RedisDB,
-		config.RedisPassword,
+		password,
 		time.Duration(config.RedisConnectionTimeout)*time.Second,
 	)
 	if err != nil {

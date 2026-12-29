@@ -4,6 +4,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
+	"net"
 	"net/http"
 	"strings"
 )
@@ -53,7 +54,11 @@ func extractClientIP(req *http.Request) (string, int64, error) {
 }
 
 func extractHost(req *http.Request) (string, int64, error) {
-	return req.Host, 1, nil
+	host := req.Host
+	if h, _, err := net.SplitHostPort(host); err == nil {
+		host = h
+	}
+	return strings.ToLower(strings.TrimSuffix(host, ".")), 1, nil
 }
 
 // hashString securely hashes a string value using SHA-256
