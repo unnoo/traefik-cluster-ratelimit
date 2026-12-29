@@ -9,7 +9,10 @@ the plugin reloads the script on `NOSCRIPT` without retrying ambiguous network f
 
 Install the plugin source under `/plugins-local/src/github.com/unnoo/traefik-cluster-ratelimit`.
 Set `RATELIMIT_REDIS_ADDRESS` (`host:port`) and `RATELIMIT_REDIS_PASSWORD` on
-all Traefik instances. Both are required. Dynamic middleware configuration cannot
+all Traefik instances. Both are required by default. For a passwordless test
+instance only, explicitly set `RATELIMIT_REDIS_ALLOW_NO_AUTH=true` on the
+Traefik process and omit the password. A nonempty password still triggers AUTH.
+Dynamic middleware configuration cannot
 choose a different Redis endpoint or password. Use a single writable Redis endpoint
 with the default user, not a native Redis Cluster.
 
