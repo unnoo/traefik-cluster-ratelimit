@@ -1,12 +1,17 @@
 # traefik-cluster-ratelimit
 
-Traefik comes with a default [rate limiter](https://doc.traefik.io/traefik/middlewares/http/ratelimit/) middleware, but the rate limiter doesn't share a state if you are using several instance of Traefik (think kubernetes HA deployment for example).
-
-This plugin is here to solve this issue: using a Redis as a common state, this plugin implement the [token bucket algorithm](https://en.wikipedia.org/wiki/Token_bucket).
+This fork of [fellowapp/traefik-cluster-ratelimit](https://github.com/fellowapp/traefik-cluster-ratelimit)
+shares rate limits across Traefik instances using Redis. Requests over quota get
+HTTP 429 immediately. Redis errors **fail open**. If Redis loses its script cache,
+the plugin reloads the script on `NOSCRIPT` without retrying ambiguous network failures.
 
 ## Configuration
 
-You need to setup the static and dynamic configuration
+Install the plugin source under `/plugins-local/src/github.com/unnoo/traefik-cluster-ratelimit`.
+Set `RATELIMIT_REDIS_ADDRESS` (`host:port`) and `RATELIMIT_REDIS_PASSWORD` on
+all Traefik instances. Both are required. Dynamic middleware configuration cannot
+choose a different Redis endpoint or password. Use a single writable Redis endpoint
+with the default user, not a native Redis Cluster.
 
 The following declaration (given here in YAML) defines the plugin:
 
@@ -14,10 +19,9 @@ The following declaration (given here in YAML) defines the plugin:
 # Static configuration
 
 experimental:
-  plugins:
+  localPlugins:
     clusterRatelimit:
-      moduleName: "github.com/fellowapp/traefik-cluster-ratelimit"
-      version: "v1.1.1"
+      moduleName: "github.com/unnoo/traefik-cluster-ratelimit"
 ```
 
 Here is an example of a file provider dynamic configuration (given here in YAML), where the interesting part is the http.middlewares section:
@@ -58,9 +62,10 @@ metadata:
   name: clusterratelimit
   namespace: ingress-traefik
 spec:
-  clusterRatelimit:
-    average: 100
-    burst: 200
+  plugin:
+    clusterRatelimit:
+      average: 100
+      burst: 200
 ---
 apiVersion: networking.k8s.io/v1
 kind: Ingress
@@ -97,14 +102,12 @@ The `average` and the `burst` are the number of allowed connection per second, t
 | whitelist.ips               | list of IPs (or CIDR ranges) that bypass rate limiting |        |
 | whitelist.ipStrategy.depth  | depth in X-Forwarded-For for whitelist IP extraction |          |
 | whitelist.ipStrategy.excludedIPs | IPs to skip when extracting whitelist IP from X-Forwarded-For | |
-| redisAddress                | address of the redis server                        | redis:6379 |
 | redisDb                     | redis db to use                                    | 0          |
-| redisPassword               | redis authentication (if any)                      |            |
 | sourceCriterion.*           | defines what criterion is used to group requests. See next | ipStrategy |
 | sourceCriterion.ipStrategy  | client IP based source                             |            |
 | sourceCriterion.ipStrategy.depth | tells Traefik to use the X-Forwarded-For header and select the IP located at the depth position |    |
 | sourceCriterion.ipStrategy.excludedIPs | list of X-Forwarded-For IPs that are to be excluded | |
-| sourceCriterion.requestHost | based source on request host                       |            |
+| sourceCriterion.requestHost | lowercase host without port or trailing dot                       |            |
 | sourceCriterion.requestHeaderName | Name of the header used to group incoming requests|       |
 | sourceCriterion.secure | Whether to securely hash header values (e.g., for authorization tokens). This only applies to uses of sourceCriterion.requestHeaderName | true      |
 | breakerThreshold            | number of failed connection before pausing Redis   | 3          |
@@ -113,7 +116,6 @@ The `average` and the `burst` are the number of allowed connection per second, t
 
 Notes:
 - for more information about sourceCriteron check the Traefik [ratelimit](https://doc.traefik.io/traefik/middlewares/http/ratelimit/) page
-- regarding redispassword, if you dont want to set it in clear text in the traefik configuration, you can specify a variable name starting with '$'. For example `$REDIS_PASSWORD` will use the `REDIS_PASSWORD` environment variable
 - `whitelist.ips` accepts both individual IPs (`192.168.1.5`) and CIDR ranges (`10.0.0.0/8`). Requests from whitelisted IPs bypass rate limiting entirely
 - `whitelist.ipStrategy` is independent from `sourceCriterion.ipStrategy` - configure it based on your proxy setup for whitelist checking. If not specified, uses `RemoteAddr` (direct connection IP)
 
@@ -137,7 +139,6 @@ http:
             requiredHeaders:
               - "Authorization"
             wwwAuthenticateRealm: "API Access"
-          redisAddress: redis:6379
 ```
 
 ### Behavior
@@ -209,8 +210,6 @@ http:
               excludedIPs:
               - 127.0.0.1/32
               - 192.168.1.7          
-          redisAddress: redis:6379
-          redisPassword: $REDIS_AUTH_PASSWORD
           redisConnectionTimeout: 2
 ```
 
@@ -284,7 +283,7 @@ As mentionned above there are 2 variables you can use to change the default beha
 
 You can test traefik with the rate limiter with some tools. For example with vegeta (you probably need to install it):
 ```sh
-docker-compose up -d
+RATELIMIT_REDIS_PASSWORD=local-test docker compose up -d
 
 echo "GET http://localhost:8000/" | vegeta attack -duration=5s -rate=200 | tee results.bin | vegeta report
 ```

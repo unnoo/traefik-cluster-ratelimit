@@ -68,17 +68,17 @@ func (rs *ScriptImpl) Run(keys []string, args ...interface{}) (interface{}, erro
 			conn.Close()
 			return "", err
 		}
-		rs.client.put(conn)
-		if res.Success == RESP_SUCCESS_WITH_RESULT {
-			return res.Result, nil
-		}
-		if res.Success == RESP_SUCCESS_WITH_RESULTS {
-			return res.Results, nil
-		}
-		if res.Success == RESP_FAIL || strings.HasPrefix(res.Result.(string), "NOSCRIPT") {
-			return "", fmt.Errorf("not able to run the script: %s", res.Result)
-		} else {
-			return "", fmt.Errorf("not able toget script result: %d", res.Success)
+		// NOSCRIPT means the command did not run. Reload on this connection
+		// after a Redis restart or failover; never retry ambiguous failures.
+		if res.Success != RESP_FAIL || !strings.HasPrefix(res.Result.(string), "NOSCRIPT ") {
+			rs.client.put(conn)
+			if res.Success == RESP_SUCCESS_WITH_RESULT {
+				return res.Result, nil
+			}
+			if res.Success == RESP_SUCCESS_WITH_RESULTS {
+				return res.Results, nil
+			}
+			return "", fmt.Errorf("not able to run the script: %v", res.Result)
 		}
 	}
 
@@ -90,7 +90,7 @@ func (rs *ScriptImpl) Run(keys []string, args ...interface{}) (interface{}, erro
 		return "", err
 	}
 	// sha
-	if len(res.Result.(string)) == 40 {
+	if res.Success == RESP_SUCCESS_WITH_RESULT && len(res.Result.(string)) == 40 {
 		sha = res.Result.(string)
 		rs.setSha(sha)
 	} else {

@@ -2,22 +2,22 @@
 
 services:
   redis:
-    image: redis
-    ports:
-      - 6379:6379
+    image: redis:7-alpine
+    command: ["redis-server", "--requirepass", "${RATELIMIT_REDIS_PASSWORD:?Set RATELIMIT_REDIS_PASSWORD}"]
   reverse-proxy:
     image: traefik:v3.1
-    # Enables the web UI and tells Traefik to listen to docker
-    command: --api.insecure=true --providers.docker
+    environment:
+      RATELIMIT_REDIS_ADDRESS: redis:6379
+      RATELIMIT_REDIS_PASSWORD: ${RATELIMIT_REDIS_PASSWORD:?Set RATELIMIT_REDIS_PASSWORD}
     ports:
       # The HTTP port
-      - "8000:8000"
+      - "127.0.0.1:8000:8000"
       # The Web UI (enabled by --api.insecure=true)
-      - "8080:8080"
+      - "127.0.0.1:8080:8080"
     volumes:
       - ./example/traefik.yaml:/etc/traefik/traefik.yaml
       - ./example/dynamic.yaml:/etc/traefik/dynamic.yaml
-      - .:/plugins-local/src/github.com/fellowapp/traefik-cluster-ratelimit/
+      - .:/plugins-local/src/github.com/unnoo/traefik-cluster-ratelimit/
   target:
     image: nginx
     ports:
